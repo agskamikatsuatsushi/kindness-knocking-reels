@@ -65,13 +65,13 @@ def _pollinations(url: str, get, sleep) -> bytes:
     raise ImageError(f"Pollinations image failed after {TRIES} tries: {problem}")
 
 
-def _cloudflare(prompt: str, seed: int, account: str, token: str, post, sleep) -> bytes:
+def _cloudflare(prompt: str, account: str, token: str, post, sleep) -> bytes:
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{CF_MODEL}"
     problem = ""
     for attempt in range(CF_TRIES):
         try:
             r = post(url, headers={"Authorization": f"Bearer {token}"},
-                     json={"prompt": prompt[:2048], "steps": CF_STEPS, "seed": seed}, timeout=120)
+                     json={"prompt": prompt[:2048], "steps": CF_STEPS}, timeout=120)
             data = r.json()
         except (requests.RequestException, ValueError) as e:
             problem = str(e)
@@ -83,9 +83,11 @@ def _cloudflare(prompt: str, seed: int, account: str, token: str, post, sleep) -
                     return raw
             errs = "; ".join(e.get("message", "") for e in data.get("errors") or [])
             problem = f"HTTP {r.status_code} {errs}".strip()
+            if r.status_code == 400:  # our request is wrong; retrying won't help
+                break
         if attempt < CF_TRIES - 1:
             sleep(CF_WAIT)
-    raise ImageError(f"Cloudflare image failed after {CF_TRIES} tries: {problem}")
+    raise ImageError(f"Cloudflare image failed: {problem}")
 
 
 def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None = None,
@@ -98,7 +100,7 @@ def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None 
     for i, scene in enumerate(story["scenes"]):
         prompt = full_prompt(scene["image_prompt"], story["characters"], style)
         if use_cf:
-            data = _cloudflare(prompt, seed, cf_account, cf_token, post, sleep)
+            data = _cloudflare(prompt, cf_account, cf_token, post, sleep)
         else:
             if i and not key:
                 sleep(ANON_GAP)
