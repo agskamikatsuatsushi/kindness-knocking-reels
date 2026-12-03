@@ -1,0 +1,72 @@
+name: Make Reel
+
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: "Which Page"
+        required: true
+        type: choice
+        options: [karma, kindness]
+      dry_run:
+        description: "Test only (make the video, do NOT post)"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reel-${{ inputs.page }}
+  cancel-in-progress: false
+
+jobs:
+  reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install ffmpeg and fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Install Python packages
+        run: pip install -q -r requirements.txt
+
+      - name: Make the Reel
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          POLLINATIONS_KEY: ${{ secrets.POLLINATIONS_KEY }}
+          FB_PAGE_ID_KARMA: ${{ secrets.FB_PAGE_ID_KARMA }}
+          FB_TOKEN_KARMA: ${{ secrets.FB_TOKEN_KARMA }}
+          FB_PAGE_ID_KINDNESS: ${{ secrets.FB_PAGE_ID_KINDNESS }}
+          FB_TOKEN_KINDNESS: ${{ secrets.FB_TOKEN_KINDNESS }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python -m storystudio.main --page "${{ inputs.page }}" --dry-run
+          else
+            python -m storystudio.main --page "${{ inputs.page }}"
+          fi
+
+      - name: Save test video (download it from this run's page)
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ inputs.page }}
+          path: out/${{ inputs.page }}/${{ inputs.page }}.mp4
+          retention-days: 1
+
+      - name: Remember the story title
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "story-studio-bot"
+          git config user.email "story-studio-bot@users.noreply.github.com"
+          git add history/
+          git diff --cached --quiet || git commit -m "history: ${{ inputs.page }} [skip ci]"
+          git pull --rebase -q && git push -q
