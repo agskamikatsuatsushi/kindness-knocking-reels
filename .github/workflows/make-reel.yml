@@ -43,6 +43,8 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           POLLINATIONS_KEY: ${{ secrets.POLLINATIONS_KEY }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
           FB_PAGE_ID_KARMA: ${{ secrets.FB_PAGE_ID_KARMA }}
           FB_TOKEN_KARMA: ${{ secrets.FB_TOKEN_KARMA }}
           FB_PAGE_ID_KINDNESS: ${{ secrets.FB_PAGE_ID_KINDNESS }}
