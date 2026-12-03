@@ -1,16 +1,25 @@
 """Small REST client for the Gemini Interactions API (text + text-to-speech)."""
 import base64
 import os
+import time
 
 import requests
 
 URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
 DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts"
+FALLBACK_TEXT_MODEL = "gemini-3.5-flash-lite"
+FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+TRANSIENT = {429, 500, 502, 503, 504}
+WAITS = [20, 40]  # seconds between the 3 attempts
 
 
 class GeminiError(RuntimeError):
     pass
+
+
+class GeminiBusy(GeminiError):
+    """Google is overloaded or rate-limiting; worth retrying / switching model."""
 
 
 def _model_outputs(resp):
@@ -33,26 +42,48 @@ def extract_audio(resp: dict) -> bytes:
     return base64.b64decode(blocks[-1]["data"])
 
 
-def _call(body: dict, api_key: str, post) -> dict:
+def _call_once(body: dict, api_key: str, post) -> dict:
     r = post(URL, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
              json=body, timeout=180)
     try:
         data = r.json()
     except ValueError:
-        raise GeminiError(f"Gemini HTTP {r.status_code}: {r.text[:300]}")
+        data = {"error": {"message": r.text[:300]}}
     if r.status_code >= 400 or "error" in data:
         msg = (data.get("error") or {}).get("message", r.text[:300])
-        raise GeminiError(f"Gemini HTTP {r.status_code}: {msg}")
+        err = GeminiBusy if r.status_code in TRANSIENT else GeminiError
+        raise err(f"Gemini HTTP {r.status_code}: {msg}")
     return data
 
 
-def generate_text(prompt: str, api_key: str, model: str | None = None, post=requests.post) -> str:
+def _call(body: dict, api_key: str, post, sleep) -> dict:
+    for attempt in range(len(WAITS) + 1):
+        try:
+            return _call_once(body, api_key, post)
+        except GeminiBusy:
+            if attempt == len(WAITS):
+                raise
+            sleep(WAITS[attempt])
+
+
+def _with_fallback(body: dict, fallback: str, api_key: str, post, sleep) -> dict:
+    try:
+        return _call(body, api_key, post, sleep)
+    except GeminiBusy:
+        if body["model"] == fallback:
+            raise
+        return _call({**body, "model": fallback}, api_key, post, sleep)
+
+
+def generate_text(prompt: str, api_key: str, model: str | None = None, post=requests.post,
+                  sleep=time.sleep) -> str:
     model = model or os.environ.get("GEMINI_TEXT_MODEL") or DEFAULT_TEXT_MODEL
-    return extract_text(_call({"model": model, "input": prompt}, api_key, post))
+    return extract_text(_with_fallback({"model": model, "input": prompt}, FALLBACK_TEXT_MODEL,
+                                       api_key, post, sleep))
 
 
 def tts(text: str, voice: str, style: str, api_key: str, model: str | None = None,
-        post=requests.post) -> bytes:
+        post=requests.post, sleep=time.sleep) -> bytes:
     model = model or os.environ.get("GEMINI_TTS_MODEL") or DEFAULT_TTS_MODEL
     content = {"type": "text", "text": text}
     if style:
@@ -63,4 +94,4 @@ def tts(text: str, voice: str, style: str, api_key: str, model: str | None = Non
         "response_format": {"type": "audio"},
         "generation_config": {"speech_config": [{"voice": voice}]},
     }
-    return extract_audio(_call(body, api_key, post))
+    return extract_audio(_with_fallback(body, FALLBACK_TTS_MODEL, api_key, post, sleep))
