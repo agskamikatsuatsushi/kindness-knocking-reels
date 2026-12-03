@@ -1,6 +1,5 @@
 """Narration: ONE text-to-speech call per story (stays inside the free quota),
 then the recording is cut into one WAV per scene, sized by each scene's text length."""
-import array
 import io
 import time
 import wave
@@ -10,47 +9,6 @@ from . import gemini
 
 TRIES = 3
 RATE_LIMIT_WAIT = 60
-WINDOW_S = 0.02     # loudness measured every 20 ms
-MIN_PAUSE_S = 0.2   # a quiet stretch this long counts as a pause
-SNAP_S = 1.5        # move a scene cut to a pause at most this far away
-
-
-def _pauses(frames: bytes, ch: int, width: int, rate: int) -> list[int]:
-    """Frame indices at the middle of each pause in the narration."""
-    if width != 2:
-        return []
-    samples = array.array("h", frames[:len(frames) // 2 * 2])
-    win = max(1, int(rate * WINDOW_S)) * ch
-    rms = []
-    for i in range(0, len(samples), win):
-        chunk = samples[i:i + win]
-        rms.append((sum(x * x for x in chunk) / max(len(chunk), 1)) ** 0.5)
-    if not rms:
-        return []
-    loud = sorted(rms)[int(len(rms) * 0.95)]
-    if loud < 300:  # no real speech found; keep text-length cuts
-        return []
-    quiet = max(150.0, 0.05 * loud)
-    mids, run_start = [], None
-    for j, v in enumerate(rms + [quiet + 1]):
-        if v < quiet and run_start is None:
-            run_start = j
-        elif v >= quiet and run_start is not None:
-            if (j - run_start) * WINDOW_S >= MIN_PAUSE_S:
-                mids.append(int((run_start + j) / 2 * win / ch))
-            run_start = None
-    return mids
-
-
-def _snap(cuts: list[int], pauses: list[int], rate: int) -> list[int]:
-    out, prev = [], 0
-    for c in cuts:
-        near = [p for p in pauses if abs(p - c) <= SNAP_S * rate and p > prev]
-        best = min(near, key=lambda p: abs(p - c)) if near else c
-        best = max(best, prev + 1)
-        out.append(best)
-        prev = best
-    return out
 
 
 def _to_wav_params(audio: bytes):
@@ -83,14 +41,10 @@ def synthesize(story: dict, cfg: dict, outdir: Path, api_key: str, tts=gemini.tt
     weights = [max(len(t), 1) for t in texts]
     total_w = sum(weights)
 
-    cuts, acc = [], 0
-    for w in weights[:-1]:
+    result, start, acc = [], 0, 0
+    for i, w in enumerate(weights):
         acc += w
-        cuts.append(round(n_frames * acc / total_w))
-    cuts = _snap(cuts, _pauses(frames, ch, width, rate), rate) + [n_frames]
-
-    result, start = [], 0
-    for i, end in enumerate(cuts):
+        end = n_frames if i == len(weights) - 1 else round(n_frames * acc / total_w)
         path = outdir / f"voice_{i:02d}.wav"
         with wave.open(str(path), "wb") as out:
             out.setnchannels(ch)

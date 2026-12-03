@@ -17,7 +17,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 POS = "{\\pos(540,1190)}"
 
 
-def chunks(text: str, size: int = 5) -> list[str]:
+def chunks(text: str, size: int = 4) -> list[str]:
     words = text.split()
     return [" ".join(words[i:i + size]) for i in range(0, len(words), size)]
 

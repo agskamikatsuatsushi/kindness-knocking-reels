@@ -26,13 +26,10 @@ class Deps:
     publish: Callable
 
 
-def real_deps(env: dict) -> Deps:
-    cf_account = (env.get("CF_ACCOUNT_ID") or "").strip() or None
-    cf_token = (env.get("CF_AI_TOKEN") or "").strip() or None
+def real_deps(pollinations_key: str | None) -> Deps:
     return Deps(
         story=lambda cfg, recent, key: story.generate(cfg, recent, key),
-        images=lambda st, style, outdir, seed, key: images.fetch_all(
-            st, style, outdir, seed, key=key, cf_account=cf_account, cf_token=cf_token),
+        images=lambda st, style, outdir, seed, key: images.fetch_all(st, style, outdir, seed, key=key),
         voice=lambda st, cfg, outdir, key: voice.synthesize(st, cfg, outdir, key),
         render=lambda imgs, audio, ass, label, wm, out: render.render(imgs, audio, ass, label, wm, out),
         publish=lambda page_id, token, video, desc: publish.publish_reel(page_id, token, video, desc),
@@ -66,8 +63,7 @@ def run(page: str, dry_run: bool, root: Path, env: dict, deps: Deps) -> Path:
     print(f"[1/5] Writing story for {cfg['display_name']}...", flush=True)
     st = deps.story(cfg, recent, gemini_key)
     print(f"      Title: {st['title']} ({len(st['scenes'])} scenes)", flush=True)
-    src = "Cloudflare" if env.get("CF_ACCOUNT_ID") and env.get("CF_AI_TOKEN") else "Pollinations (slow free tier)"
-    print(f"[2/5] Making pictures with {src}...", flush=True)
+    print("[2/5] Making pictures...", flush=True)
     pics = deps.images(st, cfg["image_style"], work, random.randint(1, 10**9), pol_key)
     print("[3/5] Recording narration...", flush=True)
     audio = deps.voice(st, cfg, work, gemini_key)
@@ -94,7 +90,7 @@ def cli(argv=None) -> int:
     root = Path(__file__).resolve().parents[1]
     env = dict(os.environ)
     try:
-        run(a.page, a.dry_run, root, env, real_deps(env))
+        run(a.page, a.dry_run, root, env, real_deps(env.get("POLLINATIONS_KEY")))
     except Exception as e:  # one clear line in the Actions log
         print(f"FAILED: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
