@@ -17,6 +17,10 @@ class ImageError(RuntimeError):
     pass
 
 
+class ImageRejected(ImageError):
+    """The image service's safety filter refused this prompt."""
+
+
 ANON_GAP = 50      # Pollinations free tier: one request at least 45 s apart
 RETRY_WAIT = 50
 TRIES = 4
@@ -31,6 +35,27 @@ def full_prompt(scene_prompt: str, characters: list[dict], style: str) -> str:
     cast = "; ".join(f"{c['name']}: {c['look']}" for c in characters)
     return (f"{style}. Characters (keep exactly this look): {cast}. Scene: {scene_prompt}. "
             f"Main subject centered in the frame. No text, no captions, no watermark.")
+
+
+def safer_prompts(scene_prompt: str, characters: list[dict], style: str) -> list[str]:
+    """Full prompt first; if a safety filter refuses it, drop the character
+    descriptions; last resort is a neutral scene in the same style."""
+    return [
+        full_prompt(scene_prompt, characters, style),
+        f"{style}. Scene: {scene_prompt}. Family friendly, fully clothed adults. No text.",
+        f"{style}. A calm, cozy everyday place with warm light, no people. No text.",
+    ]
+
+
+def _cloudflare_safe(prompts: list[str], account: str, token: str, post, sleep) -> bytes:
+    last = None
+    for prompt in prompts:
+        try:
+            return _cloudflare(prompt, account, token, post, sleep)
+        except ImageRejected as e:
+            last = e
+            print(f"      Picture prompt refused by safety filter, trying a safer one...", flush=True)
+    raise last
 
 
 def image_url(prompt: str, seed: int, key: str | None = None) -> str:
@@ -83,6 +108,8 @@ def _cloudflare(prompt: str, account: str, token: str, post, sleep) -> bytes:
                     return raw
             errs = "; ".join(e.get("message", "") for e in data.get("errors") or [])
             problem = f"HTTP {r.status_code} {errs}".strip()
+            if "nsfw" in errs.lower():
+                raise ImageRejected(f"Cloudflare refused prompt: {errs}")
             if r.status_code == 400:  # our request is wrong; retrying won't help
                 break
         if attempt < CF_TRIES - 1:
@@ -100,7 +127,8 @@ def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None 
     for i, scene in enumerate(story["scenes"]):
         prompt = full_prompt(scene["image_prompt"], story["characters"], style)
         if use_cf:
-            data = _cloudflare(prompt, cf_account, cf_token, post, sleep)
+            data = _cloudflare_safe(safer_prompts(scene["image_prompt"], story["characters"], style),
+                                    cf_account, cf_token, post, sleep)
         else:
             if i and not key:
                 sleep(ANON_GAP)
