@@ -1,16 +1,24 @@
 """On-screen text (ASS format), styled like an explainer Reel:
 
-- top-left: cyan tag with the Page name, story title in a dark box under it
-- top-right: cyan "FICTIONAL STORY" tag
+- top-left: accent-coloured tag with the Page name, story title in a dark box under it
+- top-right: accent-coloured "FICTIONAL STORY" tag
 - bottom: caption in a dark box, normal case, ~5 words at a time; the word being
-  spoken sits on a cyan box (karaoke).
+  spoken sits on an accent-coloured box (karaoke).
+The accent colour comes from each Page's settings ("accent": "#RRGGBB").
 """
-CYAN_BOX = "&H00E6C42E"     # #2EC4E6 (ASS colours are &HAABBGGRR)
+DEFAULT_ACCENT = "#2EC4E6"
+DARK_TEXT = "&H00141414"
 DARK_BOX = "&H001E1A1A"     # near-black, opaque (overlapping boxes stay even)
 SHOW = "{\\1a&H00&\\3a&H00&}"
 HIDE = "{\\1a&HFF&\\3a&HFF&}"
 
-HEADER = f"""[Script Info]
+def ass_color(hex_rgb: str) -> str:
+    """'#RRGGBB' -> ASS '&H00BBGGRR'."""
+    h = hex_rgb.lstrip("#")
+    return f"&H00{h[4:6]}{h[2:4]}{h[0:2]}".upper()
+
+
+HEADER = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -19,11 +27,11 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Main,DejaVu Sans,54,&H00FFFFFF,&H00FFFFFF,{DARK_BOX},&H00000000,-1,0,0,0,100,100,0,0,3,16,0,2,70,70,330,1
-Style: Active,DejaVu Sans,54,&H00FFFFFF,&H00FFFFFF,{CYAN_BOX},&H00000000,-1,0,0,0,100,100,0,0,3,8,0,2,70,70,330,1
-Style: Tag,DejaVu Sans Mono,28,&H00141414,&H00141414,{CYAN_BOX},&H00000000,-1,0,0,0,100,100,1,0,3,8,0,7,50,50,140,1
-Style: Label,DejaVu Sans Mono,28,&H00141414,&H00141414,{CYAN_BOX},&H00000000,-1,0,0,0,100,100,1,0,3,8,0,9,50,50,140,1
-Style: Title,DejaVu Sans,44,&H00FFFFFF,&H00FFFFFF,{DARK_BOX},&H00000000,-1,0,0,0,100,100,0,0,3,12,0,7,50,330,200,1
+Style: Main,DejaVu Sans,54,&H00FFFFFF,&H00FFFFFF,{dark},&H00000000,-1,0,0,0,100,100,0,0,3,16,0,2,70,70,330,1
+Style: Active,DejaVu Sans,54,{text},{text},{accent},&H00000000,-1,0,0,0,100,100,0,0,3,8,0,2,70,70,330,1
+Style: Tag,DejaVu Sans Mono,28,{text},{text},{accent},&H00000000,-1,0,0,0,100,100,1,0,3,8,0,7,50,50,140,1
+Style: Label,DejaVu Sans Mono,28,{text},{text},{accent},&H00000000,-1,0,0,0,100,100,1,0,3,8,0,9,50,50,140,1
+Style: Title,DejaVu Sans,44,&H00FFFFFF,&H00FFFFFF,{dark},&H00000000,-1,0,0,0,100,100,0,0,3,12,0,7,50,330,200,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -57,8 +65,8 @@ def _active(words: list[str], i: int) -> str:
 
 
 def build_ass(narrations: list[str], durations: list[float], page: str = "", title: str = "",
-              label: str = "Fictional story") -> str:
-    lines = [HEADER]
+              label: str = "Fictional story", accent: str = DEFAULT_ACCENT) -> str:
+    lines = [HEADER.format(dark=DARK_BOX, accent=ass_color(accent or DEFAULT_ACCENT), text=DARK_TEXT)]
     total = sum(durations)
     if page:
         lines.append(_event(2, 0, total, "Tag", f" {escape(page).upper()} "))

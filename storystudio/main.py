@@ -73,7 +73,8 @@ def run(page: str, dry_run: bool, root: Path, env: dict, deps: Deps) -> Path:
     audio = deps.voice(st, cfg, work, gemini_key)
     print("[4/5] Rendering video...", flush=True)
     ass = subtitles.build_ass([s["narration"] for s in st["scenes"]], [d for _, d in audio],
-                              page=cfg["display_name"], title=st["title"], label="Fictional story")
+                              page=cfg["display_name"], title=st["title"], label="Fictional story",
+                              accent=cfg.get("accent", subtitles.DEFAULT_ACCENT))
     video = deps.render(pics, audio, ass, work / f"{page}.mp4")
 
     if dry_run:
