@@ -31,7 +31,7 @@ TRIES = 4
 MIN_BYTES = 2000
 CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 CF_STEPS = 4         # flux-schnell is built for few steps; halves the neuron cost
-MAX_PICTURES = 6     # per video; a picture may cover two scenes in a row
+MAX_PICTURES = 5     # per video; a picture may cover two or more scenes in a row
 CF_TRIES = 3
 CF_WAIT = 10
 
@@ -124,19 +124,20 @@ def _cloudflare(prompt: str, account: str, token: str, post, sleep) -> bytes:
     raise ImageError(f"Cloudflare image failed: {problem}")
 
 
-def _groups(n_scenes: int) -> list[int]:
-    """Picture index for each scene, in order, using at most MAX_PICTURES."""
-    k = min(n_scenes, MAX_PICTURES)
+def _groups(n_scenes: int, max_pictures: int = MAX_PICTURES) -> list[int]:
+    """Picture index for each scene, in order, using at most max_pictures."""
+    k = max(1, min(n_scenes, max_pictures))
     return [i * k // n_scenes for i in range(n_scenes)]
 
 
 def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None = None,
               cf_account: str | None = None, cf_token: str | None = None,
-              get=requests.get, post=requests.post, sleep=time.sleep) -> list[Path]:
+              get=requests.get, post=requests.post, sleep=time.sleep,
+              max_pictures: int = MAX_PICTURES, on_picture=None) -> list[Path]:
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     scenes = story["scenes"]
-    groups = _groups(len(scenes))
+    groups = _groups(len(scenes), max_pictures)
     use_cf = bool(cf_account and cf_token)
     pictures, pollinations_done = [], 0
     for j in range(max(groups) + 1 if groups else 0):
@@ -146,8 +147,13 @@ def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None 
             try:
                 data = _cloudflare_safe(safer_prompts(scene["image_prompt"], story["characters"], style),
                                         cf_account, cf_token, post, sleep)
+                if on_picture:
+                    on_picture()
             except ImageQuota:
                 use_cf = False
+                if pictures:  # reuse what we have rather than depend on a flaky fallback
+                    print(f"      Cloudflare free quota used up; reusing {len(pictures)} picture(s)...", flush=True)
+                    break
                 print("      Cloudflare free quota used up today; using Pollinations (slower)...", flush=True)
         if data is None:
             if pollinations_done and not key:
@@ -158,4 +164,6 @@ def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None 
         path = outdir / f"scene_{j:02d}.jpg"
         path.write_bytes(data)
         pictures.append(path)
+    if len(pictures) < max(groups) + 1:
+        groups = _groups(len(scenes), len(pictures))
     return [pictures[g] for g in groups]
