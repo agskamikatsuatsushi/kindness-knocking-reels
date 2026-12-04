@@ -6,5 +6,6 @@
   "voice_style": "a deep, low American male documentary narrator; slow, calm and serious pace; take a clear dramatic pause after every sentence; build tension, never rush",
   "hashtags": "#familydrama #karma #storytime #revenge #reels",
   "secret_page_id": "FB_PAGE_ID_KARMA",
-  "secret_token": "FB_TOKEN_KARMA"
+  "secret_token": "FB_TOKEN_KARMA",
+  "accent": "#E8A23A"
 }
