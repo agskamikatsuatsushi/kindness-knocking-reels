@@ -87,6 +87,14 @@ def run(page: str, dry_run: bool, root: Path, env: dict, deps: Deps) -> Path:
     return video
 
 
+def _summary(text: str) -> None:
+    """Also show the outcome on the GitHub run's Summary page."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
 def cli(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Make one story Reel")
     ap.add_argument("--page", required=True, choices=["karma", "kindness"])
@@ -95,10 +103,13 @@ def cli(argv=None) -> int:
     root = Path(__file__).resolve().parents[1]
     env = dict(os.environ)
     try:
-        run(a.page, a.dry_run, root, env, real_deps(env))
-    except Exception as e:  # one clear line in the Actions log
-        print(f"FAILED: {type(e).__name__}: {e}", file=sys.stderr)
+        video = run(a.page, a.dry_run, root, env, real_deps(env))
+    except Exception as e:  # one clear line in the Actions log and on the Summary page
+        msg = f"FAILED: {type(e).__name__}: {e}"
+        print(msg, file=sys.stderr)
+        _summary(f"### ❌ {a.page}\n\n```\n{msg}\n```")
         return 1
+    _summary(f"### ✅ {a.page}: {'test video ready (see Artifacts)' if a.dry_run else 'Reel posted'}\n\n{video.name}")
     return 0
 
 
