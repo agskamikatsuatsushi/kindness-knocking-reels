@@ -18,9 +18,12 @@ def _ff(args: list[str], run, cwd=None) -> None:
         raise RenderError(f"ffmpeg failed: {(r.stderr or '').strip()[-600:]}")
 
 
-def _scene_clip(image: Path, wav: Path, seconds: float, out: Path, run) -> None:
+def _scene_clip(image: Path, wav: Path, seconds: float, out: Path, run, zoom_out: bool = False) -> None:
     frames = max(1, math.ceil(seconds * FPS))
-    zoom = f"min(1+{ZOOM_END - 1:.3f}*on/{frames},{ZOOM_END})"
+    if zoom_out:  # same picture as the previous scene: continue smoothly back out
+        zoom = f"max({ZOOM_END}-{ZOOM_END - 1:.3f}*on/{frames},1)"
+    else:
+        zoom = f"min(1+{ZOOM_END - 1:.3f}*on/{frames},{ZOOM_END})"
     vf = (f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
           f"zoompan=z='{zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s=1080x1920:fps={FPS},"
           f"format=yuv420p")
@@ -37,7 +40,8 @@ def render(images: list[Path], audio: list[tuple[Path, float]], ass_text: str, o
     clips = []
     for i, (img, (wav, secs)) in enumerate(zip(images, audio)):
         clip = work / f"clip_{i:02d}.mp4"
-        _scene_clip(Path(img), Path(wav), secs, clip, run)
+        repeat = i > 0 and Path(img) == Path(images[i - 1])
+        _scene_clip(Path(img), Path(wav), secs, clip, run, zoom_out=repeat)
         clips.append(clip)
     (work / "list.txt").write_text("".join(f"file '{c.name}'\n" for c in clips))
     _ff(["-f", "concat", "-safe", "0", "-i", "list.txt", "-c", "copy", "joined.mp4"], run, cwd=work)

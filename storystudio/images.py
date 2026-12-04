@@ -17,6 +17,10 @@ class ImageError(RuntimeError):
     pass
 
 
+class ImageQuota(ImageError):
+    """Cloudflare's free daily allocation is used up."""
+
+
 class ImageRejected(ImageError):
     """The image service's safety filter refused this prompt."""
 
@@ -26,7 +30,8 @@ RETRY_WAIT = 50
 TRIES = 4
 MIN_BYTES = 2000
 CF_MODEL = "@cf/black-forest-labs/flux-1-schnell"
-CF_STEPS = 8
+CF_STEPS = 4         # flux-schnell is built for few steps; halves the neuron cost
+MAX_PICTURES = 6     # per video; a picture may cover two scenes in a row
 CF_TRIES = 3
 CF_WAIT = 10
 
@@ -108,6 +113,8 @@ def _cloudflare(prompt: str, account: str, token: str, post, sleep) -> bytes:
                     return raw
             errs = "; ".join(e.get("message", "") for e in data.get("errors") or [])
             problem = f"HTTP {r.status_code} {errs}".strip()
+            if "daily free allocation" in errs.lower() or "neurons" in errs.lower():
+                raise ImageQuota(f"Cloudflare free quota used up: {errs}")
             if "nsfw" in errs.lower():
                 raise ImageRejected(f"Cloudflare refused prompt: {errs}")
             if r.status_code == 400:  # our request is wrong; retrying won't help
@@ -117,23 +124,38 @@ def _cloudflare(prompt: str, account: str, token: str, post, sleep) -> bytes:
     raise ImageError(f"Cloudflare image failed: {problem}")
 
 
+def _groups(n_scenes: int) -> list[int]:
+    """Picture index for each scene, in order, using at most MAX_PICTURES."""
+    k = min(n_scenes, MAX_PICTURES)
+    return [i * k // n_scenes for i in range(n_scenes)]
+
+
 def fetch_all(story: dict, style: str, outdir: Path, seed: int, key: str | None = None,
               cf_account: str | None = None, cf_token: str | None = None,
               get=requests.get, post=requests.post, sleep=time.sleep) -> list[Path]:
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
+    scenes = story["scenes"]
+    groups = _groups(len(scenes))
     use_cf = bool(cf_account and cf_token)
-    paths = []
-    for i, scene in enumerate(story["scenes"]):
-        prompt = full_prompt(scene["image_prompt"], story["characters"], style)
+    pictures, pollinations_done = [], 0
+    for j in range(max(groups) + 1 if groups else 0):
+        scene = scenes[groups.index(j)]
+        data = None
         if use_cf:
-            data = _cloudflare_safe(safer_prompts(scene["image_prompt"], story["characters"], style),
-                                    cf_account, cf_token, post, sleep)
-        else:
-            if i and not key:
+            try:
+                data = _cloudflare_safe(safer_prompts(scene["image_prompt"], story["characters"], style),
+                                        cf_account, cf_token, post, sleep)
+            except ImageQuota:
+                use_cf = False
+                print("      Cloudflare free quota used up today; using Pollinations (slower)...", flush=True)
+        if data is None:
+            if pollinations_done and not key:
                 sleep(ANON_GAP)
+            prompt = full_prompt(scene["image_prompt"], story["characters"], style)
             data = _pollinations(image_url(prompt, seed, key), get, sleep)
-        path = outdir / f"scene_{i:02d}.jpg"
+            pollinations_done += 1
+        path = outdir / f"scene_{j:02d}.jpg"
         path.write_bytes(data)
-        paths.append(path)
-    return paths
+        pictures.append(path)
+    return [pictures[g] for g in groups]
