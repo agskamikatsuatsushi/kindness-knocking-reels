@@ -12,6 +12,7 @@ FALLBACK_TEXT_MODEL = "gemini-3.5-flash-lite"
 FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 TRANSIENT = {429, 500, 502, 503, 504}
 WAITS = [20, 40]  # seconds between the 3 attempts
+TTS_TIMEOUT = 300  # a whole story's narration can take a few minutes to generate
 
 
 class GeminiError(RuntimeError):
@@ -42,9 +43,12 @@ def extract_audio(resp: dict) -> bytes:
     return base64.b64decode(blocks[-1]["data"])
 
 
-def _call_once(body: dict, api_key: str, post) -> dict:
-    r = post(URL, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-             json=body, timeout=180)
+def _call_once(body: dict, api_key: str, post, timeout: int = 180) -> dict:
+    try:
+        r = post(URL, headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                 json=body, timeout=timeout)
+    except requests.RequestException as e:  # slow or dropped connection: worth retrying
+        raise GeminiBusy(f"Gemini connection problem: {type(e).__name__}: {e}")
     try:
         data = r.json()
     except ValueError:
@@ -56,23 +60,23 @@ def _call_once(body: dict, api_key: str, post) -> dict:
     return data
 
 
-def _call(body: dict, api_key: str, post, sleep) -> dict:
+def _call(body: dict, api_key: str, post, sleep, timeout: int = 180) -> dict:
     for attempt in range(len(WAITS) + 1):
         try:
-            return _call_once(body, api_key, post)
+            return _call_once(body, api_key, post, timeout)
         except GeminiBusy:
             if attempt == len(WAITS):
                 raise
             sleep(WAITS[attempt])
 
 
-def _with_fallback(body: dict, fallback: str, api_key: str, post, sleep) -> dict:
+def _with_fallback(body: dict, fallback: str, api_key: str, post, sleep, timeout: int = 180) -> dict:
     try:
-        return _call(body, api_key, post, sleep)
+        return _call(body, api_key, post, sleep, timeout)
     except GeminiBusy:
         if body["model"] == fallback:
             raise
-        return _call({**body, "model": fallback}, api_key, post, sleep)
+        return _call({**body, "model": fallback}, api_key, post, sleep, timeout)
 
 
 def generate_text(prompt: str, api_key: str, model: str | None = None, post=requests.post,
@@ -94,4 +98,4 @@ def tts(text: str, voice: str, style: str, api_key: str, model: str | None = Non
         "response_format": {"type": "audio"},
         "generation_config": {"speech_config": [{"voice": voice}]},
     }
-    return extract_audio(_with_fallback(body, FALLBACK_TTS_MODEL, api_key, post, sleep))
+    return extract_audio(_with_fallback(body, FALLBACK_TTS_MODEL, api_key, post, sleep, timeout=TTS_TIMEOUT))
