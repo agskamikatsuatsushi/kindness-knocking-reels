@@ -13,19 +13,44 @@ on:
         required: true
         type: boolean
         default: true
+  schedule:
+    # Times are UTC (WIB = UTC + 7). US viewers are most active late night to morning WIB.
+    - cron: "30 17 * * *"   # karma    00:30 WIB
+    - cron: "30 23 * * *"   # karma    06:30 WIB
+    - cron: "30 2 * * *"    # karma    09:30 WIB
+    - cron: "30 18 * * *"   # kindness 01:30 WIB
+    - cron: "30 0 * * *"    # kindness 07:30 WIB
+    - cron: "30 13 * * *"   # kindness 20:30 WIB
 
 permissions:
   contents: write
 
 concurrency:
-  group: reel-${{ inputs.page }}
+  group: reel
   cancel-in-progress: false
 
 jobs:
   reel:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
+      - name: Pick Page
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            case "${{ github.event.schedule }}" in
+              "30 17 * * *"|"30 23 * * *"|"30 2 * * *") PAGE=karma ;;
+              *) PAGE=kindness ;;
+            esac
+            DRY=false
+          else
+            PAGE="${{ inputs.page }}"
+            DRY="${{ inputs.dry_run }}"
+          fi
+          echo "page=$PAGE" >> "$GITHUB_OUTPUT"
+          echo "dry=$DRY" >> "$GITHUB_OUTPUT"
+          echo "Page: $PAGE, test only: $DRY"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
@@ -49,26 +74,28 @@ jobs:
           FB_TOKEN_KARMA: ${{ secrets.FB_TOKEN_KARMA }}
           FB_PAGE_ID_KINDNESS: ${{ secrets.FB_PAGE_ID_KINDNESS }}
           FB_TOKEN_KINDNESS: ${{ secrets.FB_TOKEN_KINDNESS }}
+          PAGE: ${{ steps.pick.outputs.page }}
+          DRY: ${{ steps.pick.outputs.dry }}
         run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python -m storystudio.main --page "${{ inputs.page }}" --dry-run
+          if [ "$DRY" = "true" ]; then
+            python -m storystudio.main --page "$PAGE" --dry-run
           else
-            python -m storystudio.main --page "${{ inputs.page }}"
+            python -m storystudio.main --page "$PAGE"
           fi
 
       - name: Save test video (download it from this run's page)
-        if: ${{ inputs.dry_run }}
+        if: ${{ steps.pick.outputs.dry == 'true' }}
         uses: actions/upload-artifact@v4
         with:
-          name: video-${{ inputs.page }}
-          path: out/${{ inputs.page }}/${{ inputs.page }}.mp4
+          name: video-${{ steps.pick.outputs.page }}
+          path: out/${{ steps.pick.outputs.page }}/${{ steps.pick.outputs.page }}.mp4
           retention-days: 1
 
-      - name: Remember the story title
-        if: ${{ !inputs.dry_run }}
+      - name: Remember the story title and picture budget
+        if: ${{ always() && steps.pick.outputs.dry == 'false' }}
         run: |
           git config user.name "story-studio-bot"
           git config user.email "story-studio-bot@users.noreply.github.com"
-          git add history/
-          git diff --cached --quiet || git commit -m "history: ${{ inputs.page }} [skip ci]"
+          git add history/ || true
+          git diff --cached --quiet || git commit -m "history: ${{ steps.pick.outputs.page }} [skip ci]"
           git pull --rebase -q && git push -q
