@@ -1,10 +1,10 @@
 {
   "display_name": "Karma Came Knocking",
-  "niche_prompt": "A gripping American family drama told in first person by the wronged person. Themes: a cruel mother-in-law, a cheating spouse, greedy siblings fighting over an inheritance, or someone humiliated who later turns the tables. The villain must face clear, satisfying karma by the end, without violence or crime details. Set in the United States with American names, places and holidays.",
-  "image_style": "cinematic photorealistic film still, dramatic moody lighting, shallow depth of field, 35mm, rich color grade, emotional facial expressions, vertical 9:16 composition",
-  "voice": "Charon",
-  "voice_style": "a deep, low American male documentary narrator; slow, calm and serious pace; take a clear dramatic pause after every sentence; build tension, never rush",
-  "hashtags": "#familydrama #karma #storytime #revenge #reels",
+  "niche_prompt": "A funny American comedy story told in first person, mixing everyday family chaos and petty revenge: an annoying neighbor, a cheap boss, a bossy HOA president, a know-it-all relative or a rude customer gets a harmless, hilarious taste of karma. Light, witty and relatable, with a few clear laugh moments and a silly twist at the end. Clean humor for all audiences: no insults about real groups, no violence, no crude or sexual jokes. Set in the United States with American names, places and holidays.",
+  "image_style": "bright colorful cartoon illustration with bold comic-book outlines and halftone texture, exaggerated funny facial expressions, playful lighting, clean simple backgrounds, vertical 9:16 composition, original characters",
+  "voice": "Puck",
+  "voice_style": "a relaxed, upbeat American male storyteller with playful comic timing; warm and amused, a short beat before each punchline, never rushed",
+  "hashtags": "#funny #comedy #karma #storytime #reels",
   "secret_page_id": "FB_PAGE_ID_KARMA",
   "secret_token": "FB_TOKEN_KARMA",
   "accent": "#E8A23A"
